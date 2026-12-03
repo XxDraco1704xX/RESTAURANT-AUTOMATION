@@ -27,9 +27,4 @@ def recibir_test():
     resp = MessagingResponse()
     resp.message("¡Hola! Deseas el menú?")
     return str(resp)
-  
-
-
-
-
 

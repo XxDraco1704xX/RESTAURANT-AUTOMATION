@@ -1,7 +1,10 @@
 import os
+from sre_constants import SUCCESS
 import time
 import mysql.connector; from mysql.connector import errorcode
 import string
+
+
 try:
 
     conn = mysql.connector.connect(
@@ -23,63 +26,91 @@ except mysql.connector.Error as err:
      print(err)
 
 def get_or_create_client(client_data):
-  cursor.execute( "SELECT id,names, whatsapp FROM clients WHERE names = %s",(client_data["names"],))
+  cursor.execute( "SELECT names, whatsapp FROM clients" \
+                 " WHERE names = %(name)s AND whatsapp = %(whatsapp)s" ,
+                 (
+                    {"name": client_data["names"], 
+                     "whatsapp": client_data["whatsapp"],
+                     },
+                     ))
+  
   results = cursor.fetchall()    
-
-  if not results: 
+  
+  if results == []: 
         query_insert = "INSERT INTO clients (names, whatsapp) VALUES (%s, %s);"
-        cursor.execute(query_insert, (client_data['names'], client_data['whatsapp']))
+        cursor.execute(query_insert, 
+                       {"name": client_data["names"], 
+                        "whatsapp": client_data["whatsapp"],
+                        },
+                          )
         conn.commit() 
      
         return "Client didn't exist, already created"
   
-  return True
+  return "Client already exists"
         
 def return_menu(restaurant): 
      #Seleccionar el menú diario
      """According to the restaurant data, I'll put a query for seek a generic restaurant
      menu as 'Special' with a unique price if the case is presented"""
    
-     #Show menu
+     #Select the restaurant name
+    
+
+     cursor.execute(
+     "SELECT `names` FROM `restaurants` WHERE `id` = %(restaurant_id)s",
+      {"restaurant_id": restaurant["id"]},
+        ) 
+     restaurant_name = cursor.fetchone()     
+     
      cursor.execute("""
-     SELECT names FROM restaurants
-     WHERE id = %(restaurant_id)s
-     """, {"restaurant_id": restaurant["id"]})
-     restaurant_name = cursor.fetchone()
+     SELECT item_name, category FROM menu_items 
+     WHERE day = %(restaurant_day)s
+    
+     """,
+     {"restaurant_day": restaurant["day"]})
+     is_menu = cursor.fetchall()
 
-     if restaurant_name is None:
-        return {
-           "twilio-response": "No se encontró el restaurante.",
-           "status": "FAILED"}
+     #--
 
-     if restaurant["day"] is True:
+     if is_menu:
      
-      cursor.execute('''SELECT id,category,item_name FROM menu_items
-                    WHERE day=%(restaurant_day)s
+       cursor.execute('''SELECT id,category,item_name FROM menu_items
+                    WHERE id = %(restaurant_id)s AND day=%(restaurant_day)s
                     ''',
-                    {"restaurant_day": restaurant["day"]})
+                    {"restaurant_id": restaurant["id"], "restaurant_day": restaurant["day"]})
      
-      menu = cursor.fetchall()
-      
-      return {
-      "twilio-response": f'¡Hoy se come rico en {restaurant_name}! Este es nuestro menú\n{menu}',
-      "status": "SUCCESS"} 
-
-     if restaurant["day"] is False:
-      return{
+       menu = cursor.fetchall()
+       return {
+       "twilio-response": f'¡Hoy se come rico en {restaurant_name}! Este es nuestro menú\n{menu}',
+       "status": "SUCCESS"} 
+     
+     elif not restaurant_name:
+              return {
+                       "twilio-response": "No se encontró el restaurante.",
+                       "status": "FAILED"}
+     else:
+       return{
          "twilio-response": "sin menú para esta fecha",
-         "status": "SUCCESS (no crashes)"
+        "status": "NO MENU"
       }
 
+    
+
 def ask_order():
-     items_ordered = '54,56,57' #Se testea con una proteína, un acompañamiento y una bebida 
-     items_ordered.split(' ')
-
+     items_ordered = '54 56 57 ' #free for user #Se testea con una proteína, un acompañamiento y una bebida 
+     items_ordered = tuple(items_ordered.split(' '))
+     confirm(items_ordered)
+     
      if return_price == 'No te he entendido, ¿podrías específicar si es para llevar o para mesa?':
-       items_ordered = input("Coloca los ID's separados por comas\n: ")
+        items_ordered = input("Coloca los ID's separados por comas o espacios \n: ")
+      
+     return {
+      'status': 'SUCCESS',
+      'items_ordered': items_ordered,
+     }
+   
 
-     confirm()
-     return 'SUCCESS'
 def return_price(restaurant):
   """
   This method takes a unique price for local or taking the order for house because some restaurants can 
@@ -88,16 +119,16 @@ def return_price(restaurant):
   The price of the order taking into account if it's for eating at restaurant or for home, also returns a messague
   indicating where to pay.
   """
-  nequi_num = '+57 300 255 3901'
-  davi_num = '+57 322 199 2034'
-  pay_method_messague = f"Puedes pagar al Nequi {nequi_num} o al Daviplata {davi_num}"
+  nequi_num = '+57 300 255 3901',
+  davi_num = '+57 322 199 2034',
+  pay_method_messague = f"Puedes pagar al Nequi {nequi_num} o al Daviplata {davi_num}",
 
   #TWILIO SEND 
   print('para llevar o mesa?')
   
-  is_take_away = 'Mesa por favor' #input("Para llevar o para mesa?: ")
+  order_text = 'Mesa por favor' #input("Para llevar o para mesa?: ")
 
-  if 'llevar' in is_take_away.lower().split():
+  if 'llevar' in order_text.lower().split():
     cursor.execute("""
                    SELECT amount FROM prices
                    WHERE sale_type = 'llevar' 
@@ -115,7 +146,7 @@ def return_price(restaurant):
        "twilio-response": f"El total es: {total} \n {pay_method_messague }",
        "status": "SUCCESS"}
                  
-  elif 'mesa' in is_take_away.lower().split():
+  elif 'mesa' in order_text.lower().split():
     cursor.execute("""
                    SELECT amount FROM prices
                    WHERE sale_type = 'mesa' 
@@ -151,33 +182,39 @@ def confirm(items_ordered):
   
   #Revisa las entradas que pidió el usuario
 
-  check_menu ="SELECT item_name FROM menu_items"
+  check_in_menu ="SELECT item_name FROM menu_items"
   cursor.execute(f""" 
     SELECT item_name FROM menu_items
     WHERE category = 'entrada' AND id IN ({formated})
     """,
     items_ordered) #[('crema de pescado',), ('sancocho de pescado',)]
-  
-  print(cursor.fetchall())
+    
   entradas = cursor.fetchall() 
   
-
   side_dishes = cursor.execute(f"""
-    {check_menu}
-    WHERE id category = 'ACOMPAÑAMIENTO' AND id IN {formated}""",
+    {check_in_menu}
+    WHERE id category = 'ACOMPAÑAMIENTO' AND id IN ({formated})""",
     items_ordered
     )
-
+   
+  #Objetivo: Hacer que entradas devuelva algo quitando las colum
   print("Entrada(s):")
-  for item_name in entradas:
-     name = entradas[item_name] 
+  
+  for row in entradas:
+     name = row[0]
      print(f"- {name}")  
 
   for item in side_dishes:
-     name 
-    
-     return 'SUCCESS'
-  
+     name = item[0]
+     print(f"- {name}")
+
+  for row in bebidas:
+      name = item[0]
+      print(f"-{name}")
+
+  return 'SUCCESS'
+
+
   
 
 client_data = {
@@ -191,20 +228,19 @@ restaurant= {
  #Marmita 
 
 user_messague = 'Hola, carta por favor.'
-standarized_messague = user_messague.lower()
-standarized_messague.translate(str.maketrans('','', string.punctuation))
 
 
-def greet(standarized_messague, client_data, restaurant):
+def greet(user_messague, client_data, restaurant):
  get_or_create_client(client_data)
- 
+ lowercase_messague = user_messague.lower()
+ standarized_messague = lowercase_messague.translate(str.maketrans('','', string.punctuation))
+
  KEY_WORDS = {'menú','menu','carta','comidas','comida'}
  if any(w in standarized_messague.lower() for w in KEY_WORDS): 
     
     #Client doesn't get a name
     if client_data['names']: 
      greeting = f'Hola {client_data['names']} gracias por comunicarte con {restaurant["id"]}'
-
     else:
      greeting = f'Hola cliente gracias por comunicarte con {restaurant["id"]}'
 
@@ -213,9 +249,7 @@ def greet(standarized_messague, client_data, restaurant):
     print(greeting)
     return {
        "twilio-response": greeting,
-       "status": "SUCCESS",} 
-    
-       
+       "status": "SUCCESS",}        
  else: 
       return  {
          "twilio-response": f'Hola {client_data["names"]}, ¿deseas el menú?',
@@ -233,14 +267,23 @@ def get_user_menu_request():
    else:
        return 'has mandado un mensaje vacío \n ingresa si quieres el menú o no'
 
-def main_flow(standarized_messague, client_data, restaurant):
-   greeting = greet(standarized_messague, client_data, restaurant)
+def main_flow():
    
-   if greeting["status"] != "SUCCESS":
-      return greeting
+   if greet(user_messague, client_data, restaurant)["status"] == "SUCCESS":
+     return_menu(restaurant)
 
-   return return_menu(restaurant)
+   if return_menu(restaurant)["status"] == "SUCCESS":
+      ask_order()
 
+   if ask_order()["status"] == "SUCCESS":
+      return_price(restaurant)
 
+   if return_price(restaurant)["status"] == "SUCCESS":
+      return_price(restaurant)
+     #return_price also returns the messaague por paying
+
+     #Cerrar sesión 
+
+  
 if __name__ == "__main__":
-   print(main_flow(standarized_messague, client_data, restaurant))
+  main_flow()
