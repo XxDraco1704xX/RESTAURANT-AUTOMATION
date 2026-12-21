@@ -1,4 +1,4 @@
-from app import *
+from main import *
 from m
 test_day = '2026-11-08'
 
