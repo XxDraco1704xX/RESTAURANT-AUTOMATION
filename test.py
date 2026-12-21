@@ -1,6 +1,7 @@
 from app import *
-
+from m
 test_day = '2026-11-08'
+
 
 greet_mock_input = 'Hola, carta por favor',
 client_mock_corrupted = {'names': None,'whatsapp': '+573209876543'}
@@ -8,10 +9,9 @@ restaurant = {
     'id': 1,
     'day': '2026-11-08', #Domingo
 }
-assert greet('hola, CARTA por favor', 
-          {'names':'Andrea Gómez',
-          'whatsapp': '+573209876543'},
-          restaurant)['status'] == "SUCCESS"
+assert greet('hola, CARTA por favor',
+            {"name":"Andrea Gómez"
+            "whatsapp":})['status'] == "SUCCESS"
 
 print(f'TEST PASSED: client greeted')
 
@@ -19,11 +19,11 @@ def test_con_cliente_sin_nombre(greet_mock_input):
     result = greet(greet_mock_input, client_mock_corrupted, {'id':1, 'day': '2026-11-08'})
     assert result == 'SUCCESS (no crashes)'
 
-assert return_price(restaurant, 'Mesa por favor')['status'] == 'SUCCESS'
+assert return_price(restaurant, )['status'] == 'SUCCESS'
 print("Return price (for eat at restaurant request), TEST PASSED")
 
 
-assert return_price(restaurant, 'para llevar por favor')['status'] == 'SUCCESS'
+assert return_price(restaurant,)['status'] == 'SUCCESS'
 print("Return price, for take away, TEST PASSED")
 
 assert return_menu({'id': 1, 'day': '2026-11-08'})['status'] == 'SUCCESS' 
