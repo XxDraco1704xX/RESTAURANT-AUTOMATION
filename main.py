@@ -256,11 +256,11 @@ def main_flow(phone:str,state:str ='IDLE',user_message: str = "Hola, carta por f
         try:
           update_state(phone, "RETURNING_MENU")
           conn.commit()
-
+          return {"state": "RETURNING_MENU", "reply": menu_res}
         except Exception:
            conn.rollback()
            raise
-        return {"state": "RETURNING_MENU", "reply": menu_res}
+    
       else:
          return{"state": "KEYWORDS_ERROR", "reply": greet(phone)}       
       
