@@ -1,7 +1,9 @@
 import os
 import mysql.connector; from mysql.connector import errorcode
 import string
-
+restaurant_data= {
+   'id': 1, 'day': '2026-11-08', 
+}#
 
 try:
 
@@ -84,38 +86,42 @@ def return_menu(restaurant:dict, restaurant_name):
       }
 
 
-def ask_order():
-     items_ordered = '54 56 57' #free for user #Se testea con una proteína, un acompañamiento y una bebida 
-     items_ordered = tuple(items_ordered.split(' '))
-     confirm(items_ordered)
+def parse_order_text(items):
+     parts = [part.strip() for part in items.split(",") if part.strip()]
+
+     if ',' in items:
+      items_ordered = parts
+      resolve_order_items(items_ordered)
+      return {'state': "SUCCESS",
+              'reply': items_ordered}
      
-     if return_price == 'No te he entendido, ¿podrías específicar si es para llevar o para mesa?':
-        items_ordered = input("Coloca los ID's separados por comas o espacios \n: ")
+     else:
+      #Se testea con una proteína, un acompañamiento y una bebida 
+      items_ordered = items.split(' ')
       
-     return {
-      'status': 'SUCCESS',
-      'items_ordered': items_ordered,
-     }
+
+      resolve_order_items(items_ordered)
+      
+      return {
+      'state': 'SUCCESS',
+      'reply': items_ordered,
+      }
    
-def return_price(restaurant):
+def return_price(order_text, restaurant=restaurant_data):
   """
   This method takes a unique price for local or taking the order for house because some restaurants can 
   bill a plain billing independtly what protein you order.
   Returns:
-  The price of the order taking into account if it's for eating at restaurant or for home, also returns a messague
+  The price of the order taking into account if it's for eating at restaurant or for home, also returns a message
   indicating where to pay.
   """
   nequi_num = '+57 300 255 3901',
   davi_num = '+57 322 199 2034',
-  pay_method_messague = f"Puedes pagar al Nequi {nequi_num} o al Daviplata {davi_num}",
+  pay_method_message = f"Puedes pagar al Nequi {nequi_num} o al Daviplata {davi_num}",
 
-  #TWILIO SEND 
-  print('para llevar o mesa?')
-  
-  order_text = 'Mesa por favor' #input("Para llevar o para mesa?: ")
+  standardized_order = order_text.lower().split()
 
-  standarized_order = order_text.lower().split()
-  if 'llevar' in order_text.lower().split():
+  if 'llevar' in standardized_order:
     cursor.execute("""
                    SELECT amount FROM prices
                    WHERE sale_type = 'llevar' 
@@ -128,12 +134,12 @@ def return_price(restaurant):
     
     total = cursor.fetchall()
 
-    print(f"El precio es: {total}\n {pay_method_messague }")
+    print(f"El precio es: {total}\n {pay_method_message}")
     return {
-       "reply": f"El total es: {total} \n {pay_method_messague }",
+       "reply": f"El total es: {total} \n {pay_method_message }",
        "status": "SUCCESS"}
                  
-  elif 'mesa' in order_text.lower().split():
+  elif 'mesa' in standardized_order:
     cursor.execute("""
                    SELECT amount FROM prices
                    WHERE sale_type = 'mesa' 
@@ -145,7 +151,7 @@ def return_price(restaurant):
                    })
    
     return {
-      "reply": f"Tú total es ${cursor.fetchone()} \n {pay_method_messague}", 
+      "reply": f"Tú total es ${cursor.fetchone()} \n {pay_method_message}", 
       "status": "SUCCESS"}
   
   else:
@@ -153,69 +159,36 @@ def return_price(restaurant):
        "reply": 'No te he entendido, ¿podrías específicar si es para llevar o para mesa?',
        "status": "FAILED"}
 
-def confirm(items_ordered):
+def resolve_order_items(items_ordered):
   """
   This method will prevent for user digitation mistakes. If the user
   entered a wrong id of a menu accidentally it will let him enter them again
   restarting the order.
+
   This method its supposed to generate placeholders for the dishes id the user request in ask_order() method, 
   and then take advantage of sql list of tuples
   """
- 
-  formated = ','.join(['%s'] * len(items_ordered))
-  index = {
-        'item_name': 0
-         }
-  
-  #Revisa las entradas que pidió el usuario
+  placeholders = ','.join(['%s'] * len(items_ordered))
+  items = tuple(items_ordered)
+  print(f"DEBUG: El tipo de dato de items es {type(items)}")
 
-  check_in_menu ="SELECT item_name FROM menu_items"
+  #Check the dishes
   cursor.execute(f""" 
-    SELECT item_name FROM menu_items
-    WHERE category = 'ENTRADAS' AND id IN ({formated})
-    """,
-    items_ordered) #[('crema de pescado',), ('sancocho de pescado',)]
+    SELECT id,item_name,category FROM menu_items
+    WHERE id IN ({placeholders})"""
+    ,(items)) #[('crema de pescado',), ('sancocho de pescado',)]
     
-  entradas = cursor.fetchall() 
-  
-  cursor.execute(f"""
-    {check_in_menu}
-    WHERE category = 'ACOMPAÑAMIENTO' AND id IN ({formated})""",
-    items_ordered
-    )
-  side_dishes= cursor.fetchall()
+  items = cursor.fetchall() 
+  order_formated = format_menu(items) 
 
-  cursor.execute(f"""
-   {check_in_menu}
-   WHERE category = 'BEBIDAS' AND id IN ({formated})""",
-   items_ordered)
+  return {"state": "CONFIRMING_ORDER",
+          "reply": f"Estos son los platos que pidió, confirmas? \n {order_formated}"}
 
-  bebidas = cursor.fetchall() 
+ 
+
+def greet(phone, name="Name"):
    
-  #Objetivo: Hacer que entradas devuelva algo quitando las colum
-  print("Entrada(s):")
-  
-  for row in entradas:
-     name = row[0]
-     print(f"- {name}")  
-
-  for row in side_dishes:
-     name = row[0]
-     print(f"- {name}")
-
-  for row in bebidas:
-      name = row[0]
-      print(f"-{name}")
-
-  return {"status":'SUCCESS'}
-
-
-def greet(client_data):
-    #Client doesn't get a name
-    if client_data['names']: 
-     greeting = f'Hola {client_data['names']} gracias por comunicarte con nosotros'
-    else:
-     greeting = f'Hola cliente gracias por comunicarte con nosotros'
+    greeting = f"Hola, gracias por comunicarte con nosotros \n escribe 'menú' para empezar:"
 
     return {
        "reply": greeting,
@@ -229,6 +202,7 @@ def ask_for_menu():
 def get_user_menu_request():
    #input de twilio
    menu_request = input('si/no: ')
+
    if menu_request:
       if 'si' in menu_request.lower().split(' '):
         get_or_create_client(client_data)
@@ -241,99 +215,167 @@ def get_user_menu_request():
 
 #Key data structures
 
-
-client_data = {
-    'names': 'Andrea Gómez',
-    'whatsapp': '+573209876543'
-}
 restaurant= {
    'id': 1, 'day': '2026-11-08', 
 }#La Llama
 
+def trigger(phone, user_messague):
+   pass
 
-
-def main_flow(user_messague:str,state='RETURNING_MENU', restaurant=restaurant):   
+def main_flow(phone:str,state:str ='IDLE',user_message: str = "Hola, carta por favor", restaurant:dict=restaurant):   
    """
    This method, gets the restaurant data including id and current day.
 
-    2. Evaluates if the incoming user messague have any of the keywords selected:
+    2. Evaluates if the incoming user message have any of the keywords selected:
     -  sí si, calls return_menu(restaurant) method
     -  if not, first greet the client.
     The rest of the method if orchestating the program evaluating the status
     of all methods such as return_price or confirm()
-   """
-   
-   if state == 'RETURNING_MENU':
-     
-     lowercase_messague = user_messague.lower()
-     print(type(lowercase_messague))
-     standarized_messague = lowercase_messague.translate(str.maketrans('','', string.punctuation))
-      
-     cursor.execute(
-     "SELECT `names` FROM `restaurants` WHERE `id` = %(restaurant_id)s",
-      {"restaurant_id": restaurant["id"]}
-        ) 
-
-     row = cursor.fetchone()
-     restaurant_name = row[0] if row else None
-     
-     KEY_WORDS = {'menú','menu','carta','comidas','comida'}
-
-     if any(w in standarized_messague for w in KEY_WORDS): 
-       menu_res = return_menu(restaurant, restaurant_name)
-       state = "MENU_RECEIVED"
-      
-       
-       if menu_res["status"] != "SUCCESS":
-          return {
-                 "reply": menu_res["reply"], "state": "MENU_FAILED"}
-       else:
-          state = 'MENU_RECEIVED'
-      
-       if state == "MENU_RECEIVED":
-        state = 'WAITING_ORDER'
-
-        return {
-           "reply": f"{menu_res["reply"]}\n{menu_res["menu"]}{menu_res["question"]}{menu_res["instruction"]}",
-           "state": state,
-        }
-
-       if state == "WAITING_ORDER":
-
-        order_res = ask_order()
-   
-        if order_res["status"] != "SUCCESS":
-               return{
-                  "reply": order_res["reply"], 
-                  "state": "FAILED_ORDER_REQUEST"
-               }
-        state = "CONFIRMING_ORDER"
-
-        if state == "CONFIRMING_ORDER":
-          confirm_res = confirm(order_res['items_ordered'])
+    """
+   if state == "IDLE":
+      lowercase_message = user_message.lower()
+      standarized_messague = lowercase_message.translate(str.maketrans('','', string.punctuation))    
+      KEY_WORDS = {'menú','menu','carta','comidas','comida'}
         
-          if confirm_res['status'] != 'SUCCESS':
-            return{
-              "reply": order_res,
+      if any(w in standarized_messague for w in KEY_WORDS): 
+        cursor.execute(
+          "SELECT `names` FROM `restaurants` WHERE `id` = %(restaurant_id)s",
+          {"restaurant_id": restaurant["id"]}
+          ) 
+
+        row = cursor.fetchone()
+        restaurant_name = row[0] if row else None    
+
+        menu_res = return_menu(restaurant, restaurant_name)
+     
+
+        if menu_res["status"] != "SUCCESS":
+            return {
+                    "reply": menu_res["reply"], "state": "MENU_FAILED"}
+        
+        try:
+          update_state(phone, "RETURNING_MENU")
+          conn.commit()
+
+        except Exception:
+           conn.rollback()
+           raise
+        return {"state": "RETURNING_MENU", "reply": menu_res}
+      else:
+         return{"state": "KEYWORDS_ERROR", "reply": greet(phone)}       
+      
+   if state == "RETURNING_MENU":
+        """
+        Inserts new state and phone, then returns the menu and 'RETURNING_MENU' state. 
+        """
+        format_res = format_menu(menu_res["menu"])
+        try:         
+            cursor.execute(
+                """
+                INSERT INTO conversations (phone, state)
+                VALUES (%(phone)s, %(state)s)
+                ON DUPLICATE KEY UPDATE state = %(state)s
+                """,
+                {"phone": phone, "state": state},
+            )
+            print("se ha logrado el registro de estado")
+            conn.commit()
+      
+            return {
+                   "reply": f"{menu_res['reply']}",
+                   "ask_order": f"{menu_res["question"]}{menu_res["instruction"]}",
+                   "menu": format_res,
+                   "state": state, 
+                    }
+
+        except Exception:
+           conn.rollback()
+           raise
+        
+   if state == "WAITING_ORDER":
+          #Returns for Flask the confirmation of  client status update
+          try:
+               update_state(phone,state)
+
+               print("se ha logrado la actualización del estado")
+               return {
+                "reply": None,
+                "state": state,
+                "phone": phone,
               }
-          else:
-              state = "RETURNING_PRICE"
-                  
-        if state == "RETURNING_PRICE":  
+          except:
+             conn.rollback()
+             raise
+          
+   if state == "CONFIRMING_ORDER":
+          #1. Update the state
+          try:
+             update_state(phone, state)
+
+          except Exception:
+            conn.rollback()          
+
+
+   if state == "TAKEAWAY OR DINE-IN":
+      update_state(phone, state)
+      return {"reply": "¿Para llevar o para mesa?", "state": "RETURNING_PRICE"}
+      
+   if state == "RETURNING_PRICE":  
+          
+           update_state(phone, state)
+
            price_res = return_price(restaurant)
 
            if price_res['status'] != 'SUCESS':
               return{
-                "reply": price_res['reply'],             }
-            
+                "reply": price_res['reply'], "state": "RETURNING_PRICE_FAILED"}
+
+           return{
+              "reply": price_res["reply"], "state": "PROGRAM END"} 
+
+def format_menu(items: list[tuple[int, str, str]]) -> str:
+    categories = {
+        "ENTRADA": ("ENTRADAS", []),
+        "PROTEÍNA": ("PROTEÍNAS", []),
+        "ACOMPAÑAMIENTO": ("ACOMPAÑAMIENTO", []),
+        "BEBIDA": ("BEBIDAS", []),
+        "SOPAS": ("SOPAS", []),
+    }
+
+    for item in items:
+        id, name, category = item[0], item[1], item[2]
+        section = categories.get(category)
+        
+        if section is not None:
+            bucket = section[1]
+            bucket.append(f"{id}:{name}")
       
-   else:
-     greet(client_data)
-     return {
-        "reply": None,
-        "state": "GREETING_CLIENT"
-     }
+    sections = [
+        f"{title}:\n" + "\n".join(f"- {item}" for item in values)
+        for title, values in categories.values() if values
+    ]
+    
+    #Agregarle el "hoy se come rico"
+    return "\n\n".join(sections)      
 
+def client_state_checker(phone):
+   cursor.execute("""
+   SELECT state FROM conversations
+   WHERE phone = %(phone)s""",
+   {"phone": phone})
 
+   state = cursor.fetchone()
+   return state 
 
-
+def update_state(phone, state):
+  try:
+    cursor.execute(
+                                """
+                                INSERT INTO conversations (phone, state)
+                                VALUES (%(phone)s, %(state)s)
+                                ON DUPLICATE KEY UPDATE state = %(state)s
+                                """,
+                                {"phone": phone, "state": state},
+                            )
+  except Exception:
+     conn.rollback()
